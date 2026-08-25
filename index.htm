@@ -229,6 +229,7 @@
             <option>Shopping Market</option>
             <option>Compra</option>
             <option>Operaciones</option>
+            <option>REALTY BIENES Y RAICES, S.A</option>
             <option>Alquileres</option>
             <option>Farmacia Soldemi</option>
             <option>Graphic Center</option>
@@ -269,6 +270,7 @@
       <table>
         <thead>
           <tr>
+            <th>N° Registro</th>
             <th>Fecha</th>
             <th>Proveedor</th>
             <th>Compañía</th>
@@ -331,6 +333,7 @@
           <option>Shopping Market</option>
           <option>Compra</option>
           <option>Operaciones</option>
+          <option>REALTY BIENES Y RAICES, S.A</option>
           <option>Alquileres</option>
           <option>Farmacia Soldemi</option>
           <option>Graphic Center</option>
@@ -348,6 +351,7 @@
     <div class="filters-actions">
       <button class="btn-ghost" onclick="verHoy()">Ver hoy</button>
       <button class="btn-ghost" onclick="verTodos()">Ver todos</button>
+      <button class="btn-primary" onclick="exportarPDFDia()">📄 Exportar PDF del día</button>
       <button class="btn-ghost" onclick="limpiarFiltros()">Limpiar filtros</button>
       <button class="btn-secondary" onclick="window.print()">🖨️ Imprimir</button>
     </div>
@@ -356,6 +360,7 @@
       <table>
         <thead>
           <tr>
+            <th>N° Registro</th>
             <th>Fecha</th>
             <th>Proveedor</th>
             <th>Compañía</th>
@@ -387,6 +392,7 @@
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzTIQiqLHyAcXGdJAh-efMzs91_1f1rWSslrC0OWwG95gUO535a0TUSL7hUmO5qepPm/exec";
 
 const STORAGE_KEY = "sc_insumos_papeleria_registros";
+const ULTIMO_DIA_KEY = "sc_insumos_papeleria_ultimo_dia";
 let registros = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 let editandoId = null;
 let filtroFechaActiva = null;
@@ -432,7 +438,25 @@ function guardarLocal(){
 
 function hoyISO(){
   const d = new Date();
-  return d.toISOString().slice(0,10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth()+1).padStart(2,'0');
+  const dia = String(d.getDate()).padStart(2,'0');
+  return `${y}-${m}-${dia}`;
+}
+
+function generarConsecutivo(fecha){
+  const usados = registros
+    .filter(r => r.fecha === fecha)
+    .map(r => {
+      const m = String(r.codigo || '').match(/-(\d{3})$/);
+      return m ? parseInt(m[1],10) : 0;
+    });
+  const siguiente = Math.max(0, ...usados) + 1;
+  return `REC-${fecha.replace(/-/g,'')}-${String(siguiente).padStart(3,'0')}`;
+}
+
+function codigoRegistro(r){
+  return r.codigo || `REC-${String(r.fecha||'').replace(/-/g,'')}-${String(r.id||'').slice(-3).padStart(3,'0')}`;
 }
 
 document.getElementById('fecha').value = hoyISO();
@@ -440,9 +464,12 @@ document.getElementById('fecha').value = hoyISO();
 document.getElementById('form').addEventListener('submit', function(e){
   e.preventDefault();
 
+  const fechaRegistro = document.getElementById('fecha').value;
+  const existente = editandoId ? registros.find(r=>r.id===editandoId) : null;
   const registro = {
     id: editandoId || uuid(),
-    fecha: document.getElementById('fecha').value,
+    codigo: existente?.codigo || generarConsecutivo(fechaRegistro),
+    fecha: fechaRegistro,
     proveedor: document.getElementById('proveedor').value.trim(),
     compania: document.getElementById('compania').value,
     recibidoPor: document.getElementById('areaRecibido').value,
@@ -550,13 +577,17 @@ function renderTablaPublica(){
   if(!tbody) return;
   tbody.innerHTML = '';
 
-  if(registros.length === 0){
+  const registrosHoy = registros.filter(r => r.fecha === hoyISO());
+
+  if(registrosHoy.length === 0){
     emptyMsg.style.display = 'block';
+    emptyMsg.textContent = 'Aún no hay registros realizados hoy.';
   } else {
     emptyMsg.style.display = 'none';
-    registros.forEach(r=>{
+    registrosHoy.forEach(r=>{
       const tr = document.createElement('tr');
       tr.innerHTML = `
+        <td>${escapeHtml(codigoRegistro(r))}</td>
         <td>${formatFecha(r.fecha)}</td>
         <td>${escapeHtml(r.proveedor)}</td>
         <td><span class="badge">${escapeHtml(r.compania)}</span></td>
@@ -589,6 +620,7 @@ function renderTabla(){
     lista.forEach(r=>{
       const tr = document.createElement('tr');
       tr.innerHTML = `
+        <td>${escapeHtml(codigoRegistro(r))}</td>
         <td>${formatFecha(r.fecha)}</td>
         <td>${escapeHtml(r.proveedor)}</td>
         <td><span class="badge">${escapeHtml(r.compania)}</span></td>
@@ -623,6 +655,57 @@ function formatFecha(iso){
 function escapeHtml(str){
   if(!str) return '';
   return str.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function exportarPDFDia(){
+  const fecha = hoyISO();
+  const lista = registros.filter(r => r.fecha === fecha);
+  if(lista.length === 0){
+    alert('No hay registros del día para exportar.');
+    return;
+  }
+
+  const total = lista.reduce((s,r)=>s+(Number(r.monto)||0),0);
+  const filas = lista.map(r=>`
+    <tr>
+      <td>${escapeHtml(codigoRegistro(r))}</td>
+      <td>${formatFecha(r.fecha)}</td>
+      <td>${escapeHtml(r.proveedor)}</td>
+      <td>${escapeHtml(r.compania)}</td>
+      <td>${escapeHtml(r.recibidoPor || 'Bodega')}</td>
+      <td>${escapeHtml(r.descripcion) || '—'}</td>
+      <td>${escapeHtml(r.observaciones) || '—'}</td>
+      <td style="text-align:right;">$${(Number(r.monto)||0).toFixed(2)}</td>
+    </tr>`).join('');
+
+  const ventana = window.open('', '_blank');
+  if(!ventana){
+    alert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para exportar el PDF.');
+    return;
+  }
+  ventana.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Reporte ${fecha}</title>
+  <style>
+    body{font-family:Arial,sans-serif;padding:24px;color:#2b2530}h1{color:#5e2064;margin-bottom:4px}p{margin-top:0;color:#666}
+    table{width:100%;border-collapse:collapse;font-size:11px;margin-top:18px}th,td{border:1px solid #ddd;padding:6px;vertical-align:top}th{background:#f3e8f5;color:#5e2064;text-align:left}
+    .resumen{margin-top:16px;font-weight:bold;text-align:right}@page{size:landscape;margin:12mm}
+  </style></head><body>
+  <h1>Shopping Center — Recepción de Insumos y Papelería</h1>
+  <p>Reporte diario: ${formatFecha(fecha)}</p>
+  <table><thead><tr><th>N° Registro</th><th>Fecha</th><th>Proveedor</th><th>Compañía</th><th>Área</th><th>Descripción</th><th>Observaciones</th><th>Monto</th></tr></thead><tbody>${filas}</tbody></table>
+  <div class="resumen">Registros: ${lista.length} &nbsp; | &nbsp; Monto total: $${total.toFixed(2)}</div>
+  <script>window.onload=()=>{window.print();};<\/script></body></html>`);
+  ventana.document.close();
+}
+
+function verificarCambioDia(){
+  const hoy = hoyISO();
+  const ultimo = localStorage.getItem(ULTIMO_DIA_KEY);
+  if(ultimo !== hoy){
+    localStorage.setItem(ULTIMO_DIA_KEY, hoy);
+    if(!editandoId) document.getElementById('fecha').value = hoy;
+    renderTablaPublica();
+    // El historial NO se borra: permanece en localStorage y Google Sheets.
+  }
 }
 
 /* ============ Sincronización con Google Sheets (Apps Script) ============ */
@@ -691,9 +774,11 @@ document.getElementById('pinInput').addEventListener('keydown', function(e){
 });
 
 // Inicial: cargar del Sheet (si hay backend conectado) y mostrar hoy
+localStorage.setItem(ULTIMO_DIA_KEY, hoyISO());
 cargarDesdeSheet();
 verHoy();
 actualizarBadgeSync();
+setInterval(verificarCambioDia, 60000);
 </script>
 
 </body>

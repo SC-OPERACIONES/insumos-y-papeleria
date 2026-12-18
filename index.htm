@@ -213,7 +213,8 @@
         </div>
         <div class="field">
           <label for="proveedor">Proveedor</label>
-          <input type="text" id="proveedor" placeholder="Nombre del proveedor" required>
+          <input type="text" id="proveedor" list="listaProveedores" placeholder="Nombre del proveedor" required autocomplete="off">
+          <datalist id="listaProveedores"></datalist>
         </div>
         <div class="field">
           <label for="compania">Compañía</label>
@@ -348,6 +349,21 @@
       <button class="btn-ghost" onclick="verTodos()">Ver todos</button>
       <button class="btn-primary" onclick="exportarPDFDia()">📄 Exportar PDF del día</button>
       <input type="month" id="mesInformeDetallado" style="padding:9px 10px;border:1px solid var(--border);border-radius:8px;">
+      <select id="companiaInformeMensual" style="padding:9px 10px;border:1px solid var(--border);border-radius:8px;">
+        <option value="">Todas las compañías</option>
+        <option>Finanzas</option>
+        <option>Marketing</option>
+        <option>Shopping Market</option>
+        <option>Compra</option>
+        <option>Operaciones</option>
+        <option>REALTY BIENES Y RAICES, S.A</option>
+        <option>Alquileres</option>
+        <option>Farmacia Soldemi</option>
+        <option>Graphic Center</option>
+      </select>
+      <select id="proveedorInformeMensual" style="padding:9px 10px;border:1px solid var(--border);border-radius:8px;">
+        <option value="">Todos los proveedores</option>
+      </select>
       <button class="btn-primary" onclick="exportarPDFMes()">📅 Informe mensual detallado</button>
       <button class="btn-ghost" onclick="limpiarFiltros()">Limpiar filtros</button>
       <button class="btn-secondary" onclick="window.print()">🖨️ Imprimir</button>
@@ -454,6 +470,24 @@ function generarConsecutivo(fecha){
 
 function codigoRegistro(r){
   return r.codigo || `REC-${String(r.fecha||'').replace(/-/g,'')}-${String(r.id||'').slice(-3).padStart(3,'0')}`;
+}
+
+function actualizarListaProveedores(){
+  const proveedoresUnicos = [...new Set(registros.map(r => r.proveedor).filter(Boolean))]
+    .sort((a,b) => a.localeCompare(b));
+
+  const datalist = document.getElementById('listaProveedores');
+  if(datalist){
+    datalist.innerHTML = proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}"></option>`).join('');
+  }
+
+  const selectInforme = document.getElementById('proveedorInformeMensual');
+  if(selectInforme){
+    const valorActual = selectInforme.value;
+    selectInforme.innerHTML = '<option value="">Todos los proveedores</option>' +
+      proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    if(proveedoresUnicos.includes(valorActual)) selectInforme.value = valorActual;
+  }
 }
 
 document.getElementById('fecha').value = hoyISO();
@@ -606,6 +640,7 @@ function renderTablaPublica(){
 
 function renderTabla(){
   renderTablaPublica();
+  actualizarListaProveedores();
   const lista = obtenerFiltrados();
   const tbody = document.getElementById('tablaBody');
   const emptyMsg = document.getElementById('emptyMsg');
@@ -637,7 +672,6 @@ function renderTabla(){
     });
   }
 
-  // stats
   document.getElementById('statRegistros').textContent = lista.length;
   document.getElementById('statMonto').textContent = '$' + lista.reduce((s,r)=>s+(r.monto||0),0).toFixed(2);
   document.getElementById('statProveedores').textContent = new Set(lista.map(r=>r.proveedor.toLowerCase())).size;
@@ -696,7 +730,10 @@ function exportarPDFDia(){
 }
 
 function exportarPDFMes(){
-  const valor = document.getElementById('mesInformeDetallado').value; // formato "YYYY-MM"
+  const valor = document.getElementById('mesInformeDetallado').value;
+  const companiaFiltro = document.getElementById('companiaInformeMensual').value;
+  const proveedorFiltro = document.getElementById('proveedorInformeMensual').value;
+
   if(!valor){
     alert('Selecciona el mes para generar el informe.');
     return;
@@ -704,11 +741,13 @@ function exportarPDFMes(){
 
   const lista = registros
     .filter(r => (r.fecha || '').slice(0,7) === valor)
+    .filter(r => !companiaFiltro || r.compania === companiaFiltro)
+    .filter(r => !proveedorFiltro || r.proveedor === proveedorFiltro)
     .slice()
     .sort((a,b) => a.fecha.localeCompare(b.fecha) || (a.codigo||'').localeCompare(b.codigo||''));
 
   if(lista.length === 0){
-    alert('No hay registros para el mes seleccionado.');
+    alert('No hay registros para los filtros seleccionados en ese mes.');
     return;
   }
 
@@ -748,6 +787,25 @@ function exportarPDFMes(){
     .map(([n,m])=>`<tr><td>${escapeHtml(n)}</td><td style="text-align:right;">$${m.toFixed(2)}</td></tr>`)
     .join('');
 
+  const bloqueCompania = companiaFiltro ? '' : `
+    <div>
+      <h2>Total por compañía</h2>
+      <table><thead><tr><th>Compañía</th><th style="text-align:right;">Monto</th></tr></thead><tbody>${filasCompania}</tbody></table>
+    </div>`;
+
+  const bloqueProveedor = proveedorFiltro ? '' : `
+    <div>
+      <h2>Total por proveedor</h2>
+      <table><thead><tr><th>Proveedor</th><th style="text-align:right;">Monto</th></tr></thead><tbody>${filasProveedor}</tbody></table>
+    </div>`;
+
+  const partesFiltro = [];
+  if(companiaFiltro) partesFiltro.push(`Compañía: ${companiaFiltro}`);
+  if(proveedorFiltro) partesFiltro.push(`Proveedor: ${proveedorFiltro}`);
+  const subtitulo = partesFiltro.length
+    ? `Informe mensual detallado: ${nombreMes} — ${partesFiltro.join(' · ')}`
+    : `Informe mensual detallado: ${nombreMes} — Todas las compañías y proveedores`;
+
   const ventana = window.open('', '_blank');
   if(!ventana){
     alert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para exportar el informe.');
@@ -768,7 +826,7 @@ function exportarPDFMes(){
     @page{size:landscape;margin:12mm}
   </style></head><body>
   <h1>Shopping Center — Recepción de Insumos y Papelería</h1>
-  <p>Informe mensual detallado: ${nombreMes}</p>
+  <p>${subtitulo}</p>
 
   <table>
     <thead><tr><th>N° Registro</th><th>Fecha</th><th>Proveedor</th><th>Compañía</th><th>Área</th><th>Descripción</th><th>Observaciones</th><th>Monto</th></tr></thead>
@@ -777,14 +835,8 @@ function exportarPDFMes(){
   <div class="resumen">Registros: ${lista.length} &nbsp; | &nbsp; Monto total del mes: $${total.toFixed(2)}</div>
 
   <div class="tablas-resumen">
-    <div>
-      <h2>Total por compañía</h2>
-      <table><thead><tr><th>Compañía</th><th style="text-align:right;">Monto</th></tr></thead><tbody>${filasCompania}</tbody></table>
-    </div>
-    <div>
-      <h2>Total por proveedor</h2>
-      <table><thead><tr><th>Proveedor</th><th style="text-align:right;">Monto</th></tr></thead><tbody>${filasProveedor}</tbody></table>
-    </div>
+    ${bloqueCompania}
+    ${bloqueProveedor}
   </div>
 
   <script>window.onload=()=>{window.print();};<\/script></body></html>`);
@@ -798,11 +850,9 @@ function verificarCambioDia(){
     localStorage.setItem(ULTIMO_DIA_KEY, hoy);
     if(!editandoId) document.getElementById('fecha').value = hoy;
     renderTablaPublica();
-    // El historial NO se borra: permanece en localStorage y Google Sheets.
   }
 }
 
-/* ============ Sincronización con Google Sheets (Apps Script) ============ */
 function actualizarBadgeSync(estado){
   const badge = document.getElementById('syncBadge');
   if(!APPS_SCRIPT_URL){
@@ -858,7 +908,6 @@ function cargarDesdeSheet(){
       actualizarBadgeSync('ok');
     })
     .catch(() => {
-      // Si falla la carga remota, seguimos con lo que haya en localStorage
       actualizarBadgeSync('ok');
     });
 }
@@ -867,7 +916,6 @@ document.getElementById('pinInput').addEventListener('keydown', function(e){
   if(e.key === 'Enter'){ e.preventDefault(); intentarPin(); }
 });
 
-// Inicial: cargar del Sheet (si hay backend conectado) y mostrar hoy
 localStorage.setItem(ULTIMO_DIA_KEY, hoyISO());
 cargarDesdeSheet();
 verHoy();

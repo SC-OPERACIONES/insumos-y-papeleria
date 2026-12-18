@@ -213,8 +213,11 @@
         </div>
         <div class="field">
           <label for="proveedor">Proveedor</label>
-          <input type="text" id="proveedor" list="listaProveedores" placeholder="Nombre del proveedor" required autocomplete="off">
-          <datalist id="listaProveedores"></datalist>
+          <select id="proveedor" required>
+            <option value="">Seleccione…</option>
+            <option value="__nuevo__">➕ Agregar nuevo proveedor…</option>
+          </select>
+          <input type="text" id="proveedorNuevo" placeholder="Escribe el nombre del nuevo proveedor" style="display:none;margin-top:6px;">
         </div>
         <div class="field">
           <label for="compania">Compañía</label>
@@ -472,29 +475,63 @@ function codigoRegistro(r){
   return r.codigo || `REC-${String(r.fecha||'').replace(/-/g,'')}-${String(r.id||'').slice(-3).padStart(3,'0')}`;
 }
 
+/* ============ Lista permanente de proveedores ============
+   Una vez que un proveedor se registra, queda disponible para
+   siempre en los selectores (formulario e informe mensual),
+   igual que la lista fija de Compañías.
+=========================================================== */
 function actualizarListaProveedores(){
   const proveedoresUnicos = [...new Set(registros.map(r => r.proveedor).filter(Boolean))]
     .sort((a,b) => a.localeCompare(b));
 
-  const datalist = document.getElementById('listaProveedores');
-  if(datalist){
-    datalist.innerHTML = proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}"></option>`).join('');
+  // Select "Proveedor" del formulario de registro
+  const selectProveedor = document.getElementById('proveedor');
+  if(selectProveedor){
+    const valorActual = selectProveedor.value;
+    selectProveedor.innerHTML = '<option value="">Seleccione…</option>' +
+      proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('') +
+      '<option value="__nuevo__">➕ Agregar nuevo proveedor…</option>';
+    if(valorActual && (proveedoresUnicos.includes(valorActual) || valorActual === '__nuevo__')){
+      selectProveedor.value = valorActual;
+    }
   }
 
+  // Select de filtro de proveedor en el informe mensual
   const selectInforme = document.getElementById('proveedorInformeMensual');
   if(selectInforme){
-    const valorActual = selectInforme.value;
+    const valorActualInforme = selectInforme.value;
     selectInforme.innerHTML = '<option value="">Todos los proveedores</option>' +
       proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
-    if(proveedoresUnicos.includes(valorActual)) selectInforme.value = valorActual;
+    if(proveedoresUnicos.includes(valorActualInforme)) selectInforme.value = valorActualInforme;
   }
 }
 
 document.getElementById('fecha').value = hoyISO();
 document.getElementById('mesInformeDetallado').value = hoyISO().slice(0,7);
 
+document.getElementById('proveedor').addEventListener('change', function(){
+  const nuevoInput = document.getElementById('proveedorNuevo');
+  if(this.value === '__nuevo__'){
+    nuevoInput.style.display = 'block';
+    nuevoInput.focus();
+  } else {
+    nuevoInput.style.display = 'none';
+    nuevoInput.value = '';
+  }
+});
+
 document.getElementById('form').addEventListener('submit', function(e){
   e.preventDefault();
+
+  const selectProveedorValor = document.getElementById('proveedor').value;
+  const proveedorFinal = selectProveedorValor === '__nuevo__'
+    ? document.getElementById('proveedorNuevo').value.trim()
+    : selectProveedorValor;
+
+  if(!proveedorFinal){
+    alert('Selecciona un proveedor de la lista o escribe el nombre del nuevo proveedor.');
+    return;
+  }
 
   const fechaRegistro = document.getElementById('fecha').value;
   const existente = editandoId ? registros.find(r=>r.id===editandoId) : null;
@@ -502,7 +539,7 @@ document.getElementById('form').addEventListener('submit', function(e){
     id: editandoId || uuid(),
     codigo: existente?.codigo || generarConsecutivo(fechaRegistro),
     fecha: fechaRegistro,
-    proveedor: document.getElementById('proveedor').value.trim(),
+    proveedor: proveedorFinal,
     compania: document.getElementById('compania').value,
     recibidoPor: document.getElementById('areaRecibido').value,
     descripcion: document.getElementById('descripcion').value.trim(),
@@ -528,6 +565,8 @@ document.getElementById('form').addEventListener('submit', function(e){
 function limpiarFormulario(){
   document.getElementById('form').reset();
   document.getElementById('fecha').value = hoyISO();
+  document.getElementById('proveedorNuevo').style.display = 'none';
+  document.getElementById('proveedorNuevo').value = '';
 }
 
 function cancelarEdicion(){
@@ -541,6 +580,8 @@ function editarRegistro(id){
   if(!r) return;
   editandoId = id;
   document.getElementById('fecha').value = r.fecha;
+  document.getElementById('proveedorNuevo').style.display = 'none';
+  document.getElementById('proveedorNuevo').value = '';
   document.getElementById('proveedor').value = r.proveedor;
   document.getElementById('compania').value = r.compania;
   document.getElementById('areaRecibido').value = r.recibidoPor || 'Bodega';
@@ -672,6 +713,7 @@ function renderTabla(){
     });
   }
 
+  // stats
   document.getElementById('statRegistros').textContent = lista.length;
   document.getElementById('statMonto').textContent = '$' + lista.reduce((s,r)=>s+(r.monto||0),0).toFixed(2);
   document.getElementById('statProveedores').textContent = new Set(lista.map(r=>r.proveedor.toLowerCase())).size;
@@ -853,6 +895,7 @@ function verificarCambioDia(){
   }
 }
 
+/* ============ Sincronización con Google Sheets (Apps Script) ============ */
 function actualizarBadgeSync(estado){
   const badge = document.getElementById('syncBadge');
   if(!APPS_SCRIPT_URL){

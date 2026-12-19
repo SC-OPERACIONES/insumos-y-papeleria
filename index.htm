@@ -907,16 +907,6 @@ function exportarPDFMes(){
   ventana.document.close();
 }
 
-function verificarCambioDia(){
-  const hoy = hoyISO();
-  const ultimo = localStorage.getItem(ULTIMO_DIA_KEY);
-  if(ultimo !== hoy){
-    localStorage.setItem(ULTIMO_DIA_KEY, hoy);
-    if(!editandoId) document.getElementById('fecha').value = hoy;
-    renderTablaPublica();
-  }
-}
-
 /* ============ Unificar proveedores duplicados ============
    Busca en TODOS los registros guardados (no solo en el
    desplegable) proveedores que son el mismo pero quedaron
@@ -970,6 +960,17 @@ function unificarProveedoresDuplicados(){
   guardarLocal();
   renderTabla();
   alert(`Listo. Se actualizaron ${totalActualizados} registro(s) para unificar los proveedores duplicados.`);
+}
+
+function verificarCambioDia(){
+  const hoy = hoyISO();
+  const ultimo = localStorage.getItem(ULTIMO_DIA_KEY);
+  if(ultimo !== hoy){
+    localStorage.setItem(ULTIMO_DIA_KEY, hoy);
+    if(!editandoId) document.getElementById('fecha').value = hoy;
+    renderTablaPublica();
+    // El historial NO se borra: permanece en localStorage y Google Sheets.
+  }
 }
 
 /* ============ Sincronización con Google Sheets (Apps Script) ============ */
@@ -1028,6 +1029,7 @@ function cargarDesdeSheet(){
       actualizarBadgeSync('ok');
     })
     .catch(() => {
+      // Si falla la carga remota, seguimos con lo que haya en localStorage
       actualizarBadgeSync('ok');
     });
 }
@@ -1036,6 +1038,7 @@ document.getElementById('pinInput').addEventListener('keydown', function(e){
   if(e.key === 'Enter'){ e.preventDefault(); intentarPin(); }
 });
 
+// Inicial: cargar del Sheet (si hay backend conectado) y mostrar hoy
 localStorage.setItem(ULTIMO_DIA_KEY, hoyISO());
 cargarDesdeSheet();
 verHoy();

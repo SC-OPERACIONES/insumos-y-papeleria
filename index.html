@@ -340,7 +340,9 @@
       </div>
       <div class="field">
         <label>Proveedor</label>
-        <input type="text" id="filtroProveedor" placeholder="Buscar proveedor...">
+        <select id="filtroProveedor">
+          <option value="">Todos</option>
+        </select>
       </div>
       <div class="field">
         <label>Buscar texto</label>
@@ -478,8 +480,8 @@ function codigoRegistro(r){
 
 /* ============ Lista permanente de proveedores ============
    Una vez que un proveedor se registra, queda disponible para
-   siempre en los selectores (formulario e informe mensual),
-   igual que la lista fija de Compañías.
+   siempre en los selectores (formulario, filtro de Registros e
+   informe mensual), igual que la lista fija de Compañías.
 
    Para evitar que el mismo proveedor aparezca duplicado por
    diferencias de mayúsculas/minúsculas o espacios (ej. "ABC S.A."
@@ -525,6 +527,15 @@ function actualizarListaProveedores(){
     selectInforme.innerHTML = '<option value="">Todos los proveedores</option>' +
       proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
     if(proveedoresUnicos.includes(valorActualInforme)) selectInforme.value = valorActualInforme;
+  }
+
+  // Select de filtro de proveedor en "Registros" (Panel de Autorizados)
+  const selectFiltro = document.getElementById('filtroProveedor');
+  if(selectFiltro){
+    const valorActualFiltro = selectFiltro.value;
+    selectFiltro.innerHTML = '<option value="">Todos</option>' +
+      proveedoresUnicos.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    if(proveedoresUnicos.includes(valorActualFiltro)) selectFiltro.value = valorActualFiltro;
   }
 }
 
@@ -651,13 +662,14 @@ function limpiarFiltros(){
 
 function obtenerFiltrados(){
   const fCompania = document.getElementById('filtroCompania').value;
-  const fProveedor = document.getElementById('filtroProveedor').value.toLowerCase();
+  const fProveedor = document.getElementById('filtroProveedor').value;
+  const fProveedorClave = fProveedor ? normalizarClaveProveedor(fProveedor) : '';
   const fTexto = document.getElementById('filtroTexto').value.toLowerCase();
 
   return registros.filter(r=>{
     if(filtroFechaActiva && r.fecha !== filtroFechaActiva) return false;
     if(fCompania && r.compania !== fCompania) return false;
-    if(fProveedor && !r.proveedor.toLowerCase().includes(fProveedor)) return false;
+    if(fProveedorClave && normalizarClaveProveedor(r.proveedor) !== fProveedorClave) return false;
     if(fTexto){
       const blob = (r.descripcion+' '+r.observaciones).toLowerCase();
       if(!blob.includes(fTexto)) return false;
@@ -907,6 +919,16 @@ function exportarPDFMes(){
   ventana.document.close();
 }
 
+function verificarCambioDia(){
+  const hoy = hoyISO();
+  const ultimo = localStorage.getItem(ULTIMO_DIA_KEY);
+  if(ultimo !== hoy){
+    localStorage.setItem(ULTIMO_DIA_KEY, hoy);
+    if(!editandoId) document.getElementById('fecha').value = hoy;
+    renderTablaPublica();
+  }
+}
+
 /* ============ Unificar proveedores duplicados ============
    Busca en TODOS los registros guardados (no solo en el
    desplegable) proveedores que son el mismo pero quedaron
@@ -960,17 +982,6 @@ function unificarProveedoresDuplicados(){
   guardarLocal();
   renderTabla();
   alert(`Listo. Se actualizaron ${totalActualizados} registro(s) para unificar los proveedores duplicados.`);
-}
-
-function verificarCambioDia(){
-  const hoy = hoyISO();
-  const ultimo = localStorage.getItem(ULTIMO_DIA_KEY);
-  if(ultimo !== hoy){
-    localStorage.setItem(ULTIMO_DIA_KEY, hoy);
-    if(!editandoId) document.getElementById('fecha').value = hoy;
-    renderTablaPublica();
-    // El historial NO se borra: permanece en localStorage y Google Sheets.
-  }
 }
 
 /* ============ Sincronización con Google Sheets (Apps Script) ============ */
@@ -1029,7 +1040,6 @@ function cargarDesdeSheet(){
       actualizarBadgeSync('ok');
     })
     .catch(() => {
-      // Si falla la carga remota, seguimos con lo que haya en localStorage
       actualizarBadgeSync('ok');
     });
 }
@@ -1038,7 +1048,6 @@ document.getElementById('pinInput').addEventListener('keydown', function(e){
   if(e.key === 'Enter'){ e.preventDefault(); intentarPin(); }
 });
 
-// Inicial: cargar del Sheet (si hay backend conectado) y mostrar hoy
 localStorage.setItem(ULTIMO_DIA_KEY, hoyISO());
 cargarDesdeSheet();
 verHoy();

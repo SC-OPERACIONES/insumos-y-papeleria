@@ -369,6 +369,7 @@
       </select>
       <button class="btn-primary" onclick="exportarPDFMes()">📅 Informe mensual detallado</button>
       <button class="btn-ghost" onclick="limpiarFiltros()">Limpiar filtros</button>
+      <button class="btn-ghost" onclick="unificarProveedoresDuplicados()">🧹 Unificar proveedores duplicados</button>
       <button class="btn-secondary" onclick="window.print()">🖨️ Imprimir</button>
     </div>
 
@@ -479,9 +480,30 @@ function codigoRegistro(r){
    Una vez que un proveedor se registra, queda disponible para
    siempre en los selectores (formulario e informe mensual),
    igual que la lista fija de Compañías.
+
+   Para evitar que el mismo proveedor aparezca duplicado por
+   diferencias de mayúsculas/minúsculas o espacios (ej. "ABC S.A."
+   vs "abc s.a. "), los selectores se arman agrupando por una
+   clave normalizada y mostrando solo una variante por grupo
+   (la más usada entre los registros).
 =========================================================== */
+function normalizarClaveProveedor(nombre){
+  return (nombre || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function actualizarListaProveedores(){
-  const proveedoresUnicos = [...new Set(registros.map(r => r.proveedor).filter(Boolean))]
+  const grupos = new Map(); // clave normalizada -> Map(nombre tal cual -> conteo)
+  registros.forEach(r=>{
+    const nombre = (r.proveedor || '').trim();
+    if(!nombre) return;
+    const clave = normalizarClaveProveedor(nombre);
+    if(!grupos.has(clave)) grupos.set(clave, new Map());
+    const variantes = grupos.get(clave);
+    variantes.set(nombre, (variantes.get(nombre) || 0) + 1);
+  });
+
+  const proveedoresUnicos = [...grupos.values()]
+    .map(variantes => [...variantes.entries()].sort((a,b)=> b[1]-a[1] || a[0].length-b[0].length)[0][0])
     .sort((a,b) => a.localeCompare(b));
 
   // Select "Proveedor" del formulario de registro
@@ -893,6 +915,61 @@ function verificarCambioDia(){
     if(!editandoId) document.getElementById('fecha').value = hoy;
     renderTablaPublica();
   }
+}
+
+/* ============ Unificar proveedores duplicados ============
+   Busca en TODOS los registros guardados (no solo en el
+   desplegable) proveedores que son el mismo pero quedaron
+   escritos distinto (mayúsculas, espacios, etc.) y los une bajo
+   un solo nombre, actualizando y re-sincronizando cada registro
+   afectado.
+=========================================================== */
+function unificarProveedoresDuplicados(){
+  const grupos = new Map(); // clave normalizada -> Map(nombre tal cual -> conteo)
+  registros.forEach(r=>{
+    const nombre = (r.proveedor || '').trim();
+    if(!nombre) return;
+    const clave = normalizarClaveProveedor(nombre);
+    if(!grupos.has(clave)) grupos.set(clave, new Map());
+    const variantes = grupos.get(clave);
+    variantes.set(nombre, (variantes.get(nombre) || 0) + 1);
+  });
+
+  const duplicados = [...grupos.entries()].filter(([, variantes]) => variantes.size > 1);
+
+  if(duplicados.length === 0){
+    alert('No se encontraron proveedores duplicados (mismo nombre con distinta mayúscula/minúscula o espacios).');
+    return;
+  }
+
+  let mensaje = 'Se encontraron estos proveedores duplicados:\n\n';
+  duplicados.forEach(([, variantes])=>{
+    const detalle = [...variantes.entries()]
+      .map(([nombre, conteo]) => `  • "${nombre}" (${conteo} registro${conteo>1?'s':''})`)
+      .join('\n');
+    mensaje += detalle + '\n\n';
+  });
+  mensaje += 'Se unificarán usando la variante más usada de cada grupo. ¿Continuar?';
+
+  if(!confirm(mensaje)) return;
+
+  let totalActualizados = 0;
+  duplicados.forEach(([clave, variantes])=>{
+    const variantePreferida = [...variantes.entries()]
+      .sort((a,b)=> b[1]-a[1] || a[0].length-b[0].length)[0][0];
+    registros.forEach(r=>{
+      const nombreActual = (r.proveedor || '').trim();
+      if(nombreActual && normalizarClaveProveedor(nombreActual) === clave && nombreActual !== variantePreferida){
+        r.proveedor = variantePreferida;
+        totalActualizados++;
+        enviarAlSheet(r);
+      }
+    });
+  });
+
+  guardarLocal();
+  renderTabla();
+  alert(`Listo. Se actualizaron ${totalActualizados} registro(s) para unificar los proveedores duplicados.`);
 }
 
 /* ============ Sincronización con Google Sheets (Apps Script) ============ */
